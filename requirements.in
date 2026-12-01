@@ -7,9 +7,9 @@ pytest-rerunfailures==16.7
 pytest-playwright==0.10.0
 pytest-base-url==2.1.0
 allure-pytest==2.16.2
-playwright==1.64.1
+playwright==1.65.2
 selenium==4.52.0
 requests==2.34.2
-Faker==40.44.0
+Faker==40.54.0
 python-dotenv==1.2.4
 jsonschema==4.26.0
