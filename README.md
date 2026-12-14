@@ -325,8 +325,9 @@ pre-commit run --all-files    # check the whole project
 - **Users cannot be deleted.** The API has no such endpoint, so every run leaves temporary users behind.
   Cars are deleted.
 - **Jenkins is a local learning setup.** It runs in a Docker container (shared with the author's Phonebook
-  project), runs as root and uses the host Docker socket — effectively root on the host. The webhook reaches it through ngrok; the free ngrok address changes on every restart
-  and the webhook URL has to be updated.
+  project), runs as root and uses the host Docker socket — effectively root on the host. Jenkins listens on host port 8081
+  (8080 is taken by another practice environment). The webhook reaches it through ngrok on the account's
+  permanent dev domain, so the webhook URL is set up once.
 - **Videos are attached only in Docker.** Grid nodes write them to a Docker volume that a local run cannot read.
 - **Frontend file names contain build hashes**, so references to frontend code in `requirements.md` are valid
   for the build of 2026-11-05.

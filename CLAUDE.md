@@ -147,7 +147,7 @@ Environment для Allure пишет `pytest_sessionfinish` в `conftest.py`, а
 
 ## CI (Jenkins, `Jenkinsfile`)
 
-Jenkins общий с Phonebook (контейнер `jenkins-master`, localhost:8080, Docker хоста через
+Jenkins общий с Phonebook (контейнер `jenkins-master`, localhost:8081, Docker хоста через
 `docker.sock`); настраивает его пользователь по `docs/jenkins-setup.md`, сам к Jenkins не обращайся.
 Запуск: вебхук GitHub через ngrok на push в `main` или **Build with Parameters**. Параметры:
 `BROWSER` (chrome / firefox / edge) и `TEST_MARKER` (пусто — все тесты). Стадии:

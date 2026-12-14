@@ -230,8 +230,9 @@ selenium [chrome,        │      │
 ---
 
 ## 🤖 CI: Jenkins (`Jenkinsfile`)
-Jenkins общий с Phonebook: контейнер `jenkins-master` (http://localhost:8080) из репозитория
-Phonebook, Docker хоста — через `docker.sock`. Job создаётся по [`docs/jenkins-setup.md`](docs/jenkins-setup.md),
+Jenkins общий с Phonebook: контейнер `jenkins-master` (http://localhost:8081) из репозитория
+Phonebook, Docker хоста — через `docker.sock`. Хостовый порт — 8081 (внутри контейнера Jenkins
+слушает 8080): хостовый 8080 занят учебным стендом QA Bookings из курса. Job создаётся по [`docs/jenkins-setup.md`](docs/jenkins-setup.md),
 сборку запускает вебхук GitHub (через ngrok) на push в `main` или кнопка **Build with Parameters**.
 
 **Параметры:** `BROWSER` — `chrome` / `firefox` / `edge` (по умолчанию `chrome`), только для Selenium;
