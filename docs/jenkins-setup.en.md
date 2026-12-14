@@ -1,4 +1,4 @@
-<!-- translation-of: docs/jenkins-setup.md sha256:e9d85cda2ca7 -->
+<!-- translation-of: docs/jenkins-setup.md sha256:4eb1daf57ac7 -->
 # Setting up Jenkins for IlCarro
 
 > Russian original: [jenkins-setup.md](jenkins-setup.md)
@@ -10,12 +10,15 @@ How the pipeline itself works — see [`commands.md`](../commands.md) *(in Russi
 
 The same Jenkins as for Phonebook: the `jenkins-master` container (Jenkins 2.580.2), started from the
 Phonebook repository with `docker compose -f docker-compose.jenkins.yml up -d --build`.
-IlCarro does not need a separate Jenkins: a second container named `jenkins-master` with ports
-8080/50000 would not start next to the first one.
+IlCarro does not need a separate Jenkins: a second container named `jenkins-master` with host
+ports 8081/50000 would not start next to the first one.
+
+The web interface is published on host port 8081 (`"8081:8080"`: inside the container Jenkins
+still listens on 8080) — host port 8080 is taken by the QA Bookings practice environment from the course.
 
 Check that:
 
-- http://localhost:8080 opens and the `Phonebook_Docker_Tests` job is there;
+- http://localhost:8081 opens and the `Phonebook_Docker_Tests` job is there;
 - Jenkins has **2 executors** (Manage Jenkins → Nodes → Built-In Node → Configure → Number of executors):
   IlCarro and Phonebook builds can run at the same time;
 - Docker inside Jenkins sees the host's Docker. Nothing needs to be run in the Script Console: the first
@@ -89,7 +92,7 @@ during the first build. Until then the button is labelled **Build Now**; afterwa
 
 ## 4. GitHub webhook
 
-The ngrok tunnel is the same as for Phonebook (`ngrok http 8080`). If it is already running, a new one
+The ngrok tunnel is the same as for Phonebook (`ngrok http 8081`). If it is already running, a new one
 is not needed: one address receives webhooks from both repositories, and Jenkins itself matches the job by
 repository URL.
 

@@ -9,12 +9,15 @@
 
 Jenkins — тот же, что для Phonebook: контейнер `jenkins-master` (Jenkins 2.580.2), запущен из
 репозитория Phonebook командой `docker compose -f docker-compose.jenkins.yml up -d --build`.
-Отдельный Jenkins для IlCarro не нужен: второй контейнер с именем `jenkins-master` и портами
-8080/50000 не запустится рядом с первым.
+Отдельный Jenkins для IlCarro не нужен: второй контейнер с именем `jenkins-master` и хостовыми
+портами 8081/50000 не запустится рядом с первым.
+
+Веб-интерфейс опубликован на хостовом порту 8081 (`"8081:8080"`: внутри контейнера Jenkins
+по-прежнему слушает 8080) — хостовый 8080 занимает учебный стенд QA Bookings из курса.
 
 Проверь:
 
-- http://localhost:8080 открывается, job `Phonebook_Docker_Tests` на месте;
+- http://localhost:8081 открывается, job `Phonebook_Docker_Tests` на месте;
 - у Jenkins **2 исполнителя** (Manage Jenkins → Nodes → Built-In Node → Configure → Number of executors):
   сборки IlCarro и Phonebook могут идти одновременно;
 - Docker внутри Jenkins видит Docker хоста. В Script Console ничего запускать не нужно: это проверит
@@ -88,7 +91,7 @@ Jenkins — тот же, что для Phonebook: контейнер `jenkins-ma
 
 ## 4. Вебхук GitHub
 
-Туннель ngrok — тот же, что для Phonebook (`ngrok http 8080`). Если он уже запущен, новый
+Туннель ngrok — тот же, что для Phonebook (`ngrok http 8081`). Если он уже запущен, новый
 не нужен: один адрес принимает вебхуки обоих репозиториев, а Jenkins сам находит job по адресу
 репозитория.
 
