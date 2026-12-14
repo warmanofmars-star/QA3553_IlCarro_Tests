@@ -1,4 +1,4 @@
-<!-- translation-of: docs/jenkins-setup.md sha256:4eb1daf57ac7 -->
+<!-- translation-of: docs/jenkins-setup.md sha256:89df0bb33228 -->
 # Setting up Jenkins for IlCarro
 
 > Russian original: [jenkins-setup.md](jenkins-setup.md)
@@ -96,9 +96,9 @@ The ngrok tunnel is the same as for Phonebook (`ngrok http 8081`). If it is alre
 is not needed: one address receives webhooks from both repositories, and Jenkins itself matches the job by
 repository URL.
 
-1. Copy the HTTPS address from the ngrok console, for example `https://abcd-1234.ngrok-free.app`.
+1. Copy the HTTPS address from the ngrok console, for example `https://example-name.ngrok-free.dev`.
 2. GitHub → the IlCarro repository → **Settings → Webhooks → Add webhook**:
-   - Payload URL: `https://abcd-1234.ngrok-free.app/github-webhook/` (the trailing slash is required);
+   - Payload URL: `https://example-name.ngrok-free.dev/github-webhook/` (the trailing slash is required);
    - Content type: `application/json`;
    - Secret: empty;
    - Which events: **Just the push event**;
@@ -109,8 +109,9 @@ repository URL.
    with the cause “Started by GitHub push”. Pushes to other branches reach Jenkins too, but do not start
    a build: the job watches only `main`.
 
-A free ngrok address changes every time the tunnel is restarted — then update the Payload URL
-in the webhooks of **both** repositories (IlCarro and Phonebook).
+Every ngrok account, including a free one, has a permanent dev domain on `ngrok-free.dev`:
+`ngrok http` uses it on every start. So the Payload URL is set up once
+and does not change when the tunnel is restarted.
 
 ## 5. If something goes wrong
 

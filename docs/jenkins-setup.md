@@ -95,9 +95,9 @@ Jenkins — тот же, что для Phonebook: контейнер `jenkins-ma
 не нужен: один адрес принимает вебхуки обоих репозиториев, а Jenkins сам находит job по адресу
 репозитория.
 
-1. Скопируй HTTPS-адрес из консоли ngrok, например `https://abcd-1234.ngrok-free.app`.
+1. Скопируй HTTPS-адрес из консоли ngrok, например `https://example-name.ngrok-free.dev`.
 2. GitHub → репозиторий IlCarro → **Settings → Webhooks → Add webhook**:
-   - Payload URL: `https://abcd-1234.ngrok-free.app/github-webhook/` (косая черта в конце обязательна);
+   - Payload URL: `https://example-name.ngrok-free.dev/github-webhook/` (косая черта в конце обязательна);
    - Content type: `application/json`;
    - Secret: пусто;
    - Which events: **Just the push event**;
@@ -108,8 +108,9 @@ Jenkins — тот же, что для Phonebook: контейнер `jenkins-ma
    с причиной «Started by GitHub push». Push в другие ветки тоже доходит до Jenkins, но сборку
    не запускает: job следит только за `main`.
 
-Бесплатный адрес ngrok меняется при каждом перезапуске туннеля — тогда обнови Payload URL
-в вебхуках **обоих** репозиториев (IlCarro и Phonebook).
+У каждого аккаунта ngrok, включая бесплатный, есть постоянный dev-домен на `ngrok-free.dev`:
+`ngrok http` использует его при каждом запуске. Поэтому Payload URL настраивается один раз
+и после перезапуска туннеля не меняется.
 
 ## 5. Если что-то пошло не так
 
