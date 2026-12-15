@@ -7,8 +7,9 @@
 
 ## 0. Что уже должно быть
 
-Jenkins — тот же, что для Phonebook: контейнер `jenkins-master` (Jenkins 2.580.2), запущен из
-репозитория Phonebook командой `docker compose -f docker-compose.jenkins.yml up -d --build`.
+Jenkins — тот же, что для Phonebook: контейнер `jenkins-master` (версия Jenkins закреплена
+в `Dockerfile.jenkins` репозитория Phonebook), запущен из репозитория Phonebook командой
+`docker compose -f docker-compose.jenkins.yml up -d --build`.
 Отдельный Jenkins для IlCarro не нужен: второй контейнер с именем `jenkins-master` и хостовыми
 портами 8081/50000 не запустится рядом с первым.
 

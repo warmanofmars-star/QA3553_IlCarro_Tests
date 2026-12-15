@@ -1,4 +1,4 @@
-<!-- translation-of: docs/jenkins-setup.md sha256:89df0bb33228 -->
+<!-- translation-of: docs/jenkins-setup.md sha256:24eb45e27946 -->
 # Setting up Jenkins for IlCarro
 
 > Russian original: [jenkins-setup.md](jenkins-setup.md)
@@ -8,8 +8,9 @@ How the pipeline itself works — see [`commands.md`](../commands.md) *(in Russi
 
 ## 0. What must already be in place
 
-The same Jenkins as for Phonebook: the `jenkins-master` container (Jenkins 2.580.2), started from the
-Phonebook repository with `docker compose -f docker-compose.jenkins.yml up -d --build`.
+The same Jenkins as for Phonebook: the `jenkins-master` container (the Jenkins version is pinned
+in `Dockerfile.jenkins` of the Phonebook repository), started from the Phonebook repository with
+`docker compose -f docker-compose.jenkins.yml up -d --build`.
 IlCarro does not need a separate Jenkins: a second container named `jenkins-master` with host
 ports 8081/50000 would not start next to the first one.
 
