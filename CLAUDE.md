@@ -1,8 +1,8 @@
 # CLAUDE.md — правила проекта для Claude Code
 
 Учебный фреймворк автотестов (UI + API) для веб-приложения IlCarro (аренда машин): Python —
-совместимость 3.12+ (ruff `py312`), запуск на 3.14 локально и в Docker (`python:3.14.9-slim-trixie`,
-тег точный — меняется вручную); pytest, Selenium, Playwright, Allure, Docker, Selenium Grid 4, GitHub Actions,
+совместимость 3.12+ (ruff `py312`), запуск на 3.14 локально и в Docker (базовый образ — строка `FROM`
+в `Dockerfile`, единственный источник тега; тег точный — меняется вручную); pytest, Selenium, Playwright, Allure, Docker, Selenium Grid 4, GitHub Actions,
 Jenkins. UI: https://icarro-v1.netlify.app, API: https://ilcarro-backend.herokuapp.com.
 Браузеры в Docker — через Selenium Grid 4. Подробности — в README.md.
 
