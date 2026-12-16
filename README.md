@@ -158,12 +158,12 @@ bug or an observation does not carry exactly the IDs of its registry entry.
 
 | | |
 |---|---|
-| Language | Python 3.14 (locally and in the Docker image `python:3.14.9-slim-trixie`); code compatible with 3.12+ (ruff target `py312`) |
+| Language | Python 3.14 (locally and in the Docker image, base image tag in [`Dockerfile`](Dockerfile)); code compatible with 3.12+ (ruff target `py312`) |
 | Test runner | pytest, pytest-xdist (parallel workers), pytest-rerunfailures |
 | UI | Selenium (Chrome, Firefox, Edge), Playwright (sync API, Chromium) |
 | API | requests, jsonschema |
 | Test data | dataclasses (`Car`, `User`), Faker |
-| Infrastructure | Docker, Docker Compose, Selenium Grid 4 (`selenium/hub` and nodes `4.51.0-20261010`, video recording on nodes) |
+| Infrastructure | Docker, Docker Compose, Selenium Grid 4 (`selenium/hub` and browser nodes, image tags in [`docker-compose.yml`](docker-compose.yml); video recording on nodes) |
 | Reporting | Allure (allure-pytest) with screenshots and videos |
 | CI | GitHub Actions, GitHub Pages, Jenkins, Telegram notifications |
 | Code quality | ruff, pre-commit, gitleaks, check-jsonschema |
