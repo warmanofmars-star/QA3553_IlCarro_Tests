@@ -199,7 +199,7 @@ jobs:
       - name: Скачиваем код проекта
         uses: actions/checkout@v7
 
-      # Python — тот же, что в Docker-образе с тестами (Dockerfile: python:3.14.9-slim-trixie)
+      # Python — тот же, что в Docker-образе с тестами (Dockerfile, строка FROM)
       - name: Ставим Python
         uses: actions/setup-python@v7
         with:
