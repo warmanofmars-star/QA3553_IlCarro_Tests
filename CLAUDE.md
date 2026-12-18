@@ -153,6 +153,9 @@ Jenkins общий с Phonebook (контейнер `jenkins-master`, localhost:
 `BROWSER` (chrome / firefox / edge) и `TEST_MARKER` (пусто — все тесты). Стадии:
 
 - `Prepare` — проверка браузера, очистка `allure-results` workspace, параметры в лог и в описание сборки;
+- `Prepare images` — `pull --policy missing` хаба и узла браузера, сборка образа тестов, с повторами
+  с паузой; неудача — `FAILURE` с причиной (`FAIL_REASON`), тесты не идут. Части — `--no-build --pull never
+  --force-recreate`, перед каждой — `down` проекта сборки: результаты одной части не попадут в другую;
 - `API and Playwright` — `-m "not selenium"`, `up --no-deps qa-framework`;
 - `Selenium (Grid)` — `-m "selenium"`, хаб и узлы выбранного браузера; части идут друг за другом,
   сбой одной не отменяет другую (`catchError`). Маркер — `(маркер) and …`, как в GitHub Actions;
@@ -164,7 +167,9 @@ Jenkins общий с Phonebook (контейнер `jenkins-master`, localhost:
 `QA_IMAGE` = `ilcarro-jenkins-<job>-qa-framework` с меткой `ilcarro.jenkins.image` (кэш слоёв между
 сборками). Уборка в `post { always }` — `docker compose down -v --remove-orphans` только этого проекта
 и удаление безымянных старых версий образа по метке `ilcarro.jenkins.image=$QA_IMAGE`; `prune`
-и глобальные удаления в Jenkinsfile запрещены. Статус: упавшие тесты — `UNSTABLE`, сбой запуска — `FAILURE`.
+и глобальные удаления в Jenkinsfile запрещены. Статус: `UNSTABLE` — только код 1 с результатами части; 0 результатов или иной код — `FAILURE` с причиной.
+Нет результатов — отчёт Allure не публикуется; сбой отчёта не обрывает `post`; затем `allure-results`
+и `allure-report` удаляются из workspace. Ротация — `buildDiscarder` в `options` (числа — только там).
 Отчёт — плагин Allure; перед публикацией — `scripts/scan_report_secrets.py` в образе `QA_IMAGE`
 (Python в образ Jenkins не ставится — `Dockerfile.jenkins` в Phonebook; результаты — через `docker cp`), находка — `FAILURE` без отчёта.
 Environment дополняет Jenkinsfile (`JenkinsBrowser`, `JenkinsMarker`,
