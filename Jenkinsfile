@@ -13,8 +13,12 @@ pipeline {
     agent any
 
     options {
-        timeout(time: 60, unit: 'MINUTES')               // сборка образа + две части тестов; зависший Grid не повесит сборку навсегда
-        buildDiscarder(logRotator(numToKeepStr: '20'))   // старые сборки и их отчёты не копятся на диске
+        timeout(time: 60, unit: 'MINUTES')               // образы (с повторами) + две части тестов; зависший Grid не повесит сборку навсегда
+        // История сборок не копится в jobs/ на диске Jenkins. Отчёт Allure (allure-report.zip
+        // в каталоге сборки) — основной вес сборки, поэтому он хранится только у самых свежих
+        // сборок, у остальных удаляется, а сама сборка и её лог остаются. Удаление необратимо;
+        // что хранится и когда удаляется — docs/jenkins-setup.md, раздел «Хранение сборок»
+        buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '10'))
         // Изоляция сборок обеспечена именами compose-проектов, но три узла браузера и тесты
         // в три потока — тяжёлая нагрузка; вторая сборка IlCarro ждёт в очереди, а не делит машину
         disableConcurrentBuilds()
@@ -52,7 +56,7 @@ pipeline {
             steps {
                 script {
                     if (!['chrome', 'firefox', 'edge'].contains(env.SELECTED_BROWSER)) {
-                        error("Неизвестный браузер: '${env.SELECTED_BROWSER}'. Допустимо: chrome, firefox, edge")
+                        failBuild("неизвестный браузер '${env.SELECTED_BROWSER}', допустимо: chrome, firefox, edge")
                     }
                     // Браузер и фильтр — в описании сборки: видно в списке сборок, не открывая лог
                     currentBuild.description = "${env.SELECTED_BROWSER} · ${params.TEST_MARKER?.trim() ?: 'все тесты'}"
@@ -70,6 +74,34 @@ pipeline {
                     echo "=================================================="
                     docker compose version
                 '''
+            }
+        }
+
+        // Образы готовятся ДО тестов и отдельно от них (как в Phonebook, PR #51). Раньше их
+        // скачивал и собирал сам `docker compose up --build`: обрыв сети при скачивании давал
+        // код 1 — тот же, что у упавших тестов. Здесь сбой — сразу FAILURE с причиной, а стадии
+        // тестов не начинаются: без образов любая из частей упала бы по той же причине
+        stage('Prepare images') {
+            steps {
+                script {
+                    // Только образы, которые скачиваются: хаб и узел выбранного браузера (имя
+                    // сервиса узла совпадает с браузером). Части API и Playwright они не нужны,
+                    // но без них не пройдёт вторая часть, а сборка без неё неполная.
+                    // --policy missing: качать только отсутствующие, как делал up; закреплённый
+                    // тег уже скачанного образа не меняется, лишний поход в реестр — лишний шанс сбоя
+                    for (String service : ['selenium-hub', env.SELECTED_BROWSER]) {
+                        if (!retryWithPause("Скачивание образа сервиса ${service}",
+                                "docker compose pull --policy missing ${service}")) {
+                            failBuild("не скачан образ сервиса ${service} после ${IMAGE_ATTEMPTS} попыток " +
+                                    '(сеть или реестр Docker недоступны) — тесты не запускались')
+                        }
+                    }
+                    // Образ с тестами (QA_IMAGE) собирается из кэша слоёв job
+                    if (!retryWithPause('Сборка образа тестов', 'docker compose build qa-framework')) {
+                        failBuild("не собран образ тестов (qa-framework) после ${IMAGE_ATTEMPTS} попыток " +
+                                '(сеть, базовый образ или зависимости — смотри лог стадии Prepare images) — тесты не запускались')
+                    }
+                }
             }
         }
 
@@ -94,7 +126,8 @@ pipeline {
                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                     script {
                         // up без списка сервисов: хаб, узлы профиля COMPOSE_PROFILES и тесты.
-                        // --exit-code-from останавливает стенд после тестов и возвращает код pytest
+                        // --exit-code-from останавливает стенд после тестов и возвращает код pytest.
+                        // Хаб или узлы не стартовали — тесты не идут, результатов нет: FAILURE в judgePart
                         int code = runPart('selenium', '--exit-code-from qa-framework', 'allure-results/selenium')
                         judgePart("Selenium (${env.SELECTED_BROWSER})", 'selenium', code, 'allure-results/selenium')
                     }
@@ -106,18 +139,9 @@ pipeline {
     post {
         always {
             // Сначала уборка, потом отчёт: результаты уже в workspace, а сбой генерации отчёта
-            // не должен оставить контейнеры висеть. Только проект этой сборки: down -v удаляет
-            // его контейнеры, сеть и тома. Образ QA_IMAGE остаётся — это кэш для следующей
-            // сборки (--rmi не нужен). Никаких prune: они глобальны.
-            // Проверка имени — страховка: пустое имя означало бы проект ilcarro-tests
-            // из docker-compose.yml, то есть локальный стенд
-            sh '''
-                case "$COMPOSE_PROJECT_NAME" in
-                    ilcarro-jenkins-*) docker compose down -v --remove-orphans \
-                        || echo "ВНИМАНИЕ: уборка проекта $COMPOSE_PROJECT_NAME не удалась — проверь docker ps -a" ;;
-                    *) echo "ВНИМАНИЕ: неожиданное имя compose-проекта '$COMPOSE_PROJECT_NAME' — уборка пропущена" ;;
-                esac
-            '''
+            // не должен оставить контейнеры висеть. Образ QA_IMAGE остаётся — это кэш для
+            // следующей сборки (--rmi не нужен) и он же запускает проверку на секреты ниже
+            removeComposeProject()
             // Старые версии образа этого job. Пересборка переносит имя QA_IMAGE на новый образ,
             // прежний остаётся без имени (dangling), но с меткой ilcarro.jenkins.image — по ней
             // и удаляем. Сам QA_IMAGE (у него есть имя) и чужие образы фильтр не выбирает.
@@ -136,22 +160,52 @@ pipeline {
             '''
 
             script {
-                collectAllureResults(['allure-results/not-selenium', 'allure-results/selenium'], 'allure-results/report')
+                // Сбой отчёта не должен оборвать post: без try уборка workspace ниже
+                // не выполнилась бы (как в Phonebook)
+                try {
+                    collectAllureResults(['allure-results/not-selenium', 'allure-results/selenium'], 'allure-results/report')
+                    int results = countResults('allure-results/report')
+                    if (results == 0) {
+                        // Пустой отчёт («0 тестов») выглядит как прогон без тестов и становится
+                        // точкой-провалом в истории трендов. Почему тестов нет — в причине FAILURE
+                        // (или маркер не отобрал тестов ни в одной части)
+                        echo 'Файлов результатов нет — отчёт Allure не публикуется'
+                    } else if (reportHasNoSecrets('allure-results/report')) {
+                        // Как в Phonebook: плагин Allure генерирует отчёт и сам хранит историю сборок (график трендов)
+                        allure([
+                            includeProperties: false,
+                            jdk: '',
+                            properties: [],
+                            reportBuildPolicy: 'ALWAYS',
+                            results: [[path: 'allure-results/report']]
+                        ])
+                    } else {
+                        // Секреты в результатах — отчёт не публикуется, сборка FAILURE (как в GitHub Actions)
+                        failResult('секреты в результатах тестов или проверка на секреты не выполнена — ' +
+                                'отчёт Allure не опубликован, смотри лог')
+                    }
+                } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException e) {
+                    // Сборку остановили (вручную или timeout) во время отчёта: это не сбой отчёта.
+                    // Статус ABORTED ставим сами — исключение дальше не идёт, чтобы уборка выполнилась
+                    echo 'Сборку остановили во время формирования отчёта Allure'
+                    currentBuild.result = 'ABORTED'
+                } catch (Exception e) {
+                    echo "Отчёт Allure сформировать не удалось: ${e}"
+                    failResult('не удалось сформировать отчёт Allure — смотри лог')
+                }
 
-                // Секреты в результатах — отчёт не публикуется, сборка FAILURE (как в GitHub Actions)
-                if (reportHasNoSecrets('allure-results/report')) {
-                    // Как в Phonebook: плагин Allure генерирует отчёт и сам хранит историю сборок (график трендов)
-                    allure([
-                        includeProperties: false,
-                        jdk: '',
-                        properties: [],
-                        reportBuildPolicy: 'ALWAYS',
-                        results: [[path: 'allure-results/report']]
-                    ])
-                } else {
-                    currentBuild.result = 'FAILURE'
+                if (currentBuild.currentResult == 'FAILURE') {
+                    // Причину ставит failBuild / failResult. Её нет, если сборку уронило что-то
+                    // другое (исключение в шаге, ошибка Jenkins) — тогда честно говорим, где искать
+                    String reason = env.FAIL_REASON ?: 'не определена — смотри лог сборки'
+                    echo "Причина FAILURE: ${reason}"
+                    currentBuild.description = "${currentBuild.description ?: ''} · FAILURE: ${reason}"
                 }
             }
+            // Результаты (с видео) и сгенерированный отчёт в workspace больше не нужны: плагин
+            // Allure уже скопировал отчёт в каталог сборки, а следующая сборка всё равно начнёт
+            // с чистой папки. Без этого workspace хранил бы их до следующей сборки
+            sh 'rm -rf allure-results allure-report'
         }
     }
 }
@@ -170,12 +224,42 @@ String selectionFor(String expression) {
 }
 
 /**
+ * Удаляет контейнеры, сеть и тома compose-проекта ЭТОЙ сборки. Никаких prune: они глобальны.
+ * Проверка имени — страховка: пустое имя означало бы проект ilcarro-tests
+ * из docker-compose.yml, то есть локальный стенд. Сбой уборки сборку не роняет.
+ */
+void removeComposeProject() {
+    sh '''
+        case "$COMPOSE_PROJECT_NAME" in
+            ilcarro-jenkins-*) docker compose down -v --remove-orphans \
+                || echo "ВНИМАНИЕ: уборка проекта $COMPOSE_PROJECT_NAME не удалась — проверь docker ps -a" ;;
+            *) echo "ВНИМАНИЕ: неожиданное имя compose-проекта '$COMPOSE_PROJECT_NAME' — уборка пропущена" ;;
+        esac
+    '''
+}
+
+/**
  * Запускает одну часть тестов в docker compose и забирает её результаты Allure в resultsDir.
  * Возвращает код выхода docker compose (с --exit-code-from — код pytest).
+ *
+ * Каждая часть начинается с чистого листа. Части идут в одном compose-проекте, и раньше
+ * остановленный контейнер qa-framework первой части доживал до второй: если вторая не создавала
+ * свой контейнер (например, не нашлось образа узла), docker cp забирал из старого результаты
+ * первой части, и judgePart винил отбор («Отбор не дошёл до контейнера») вместо настоящей причины.
+ * Теперь перед запуском проект удаляется (down: результаты прошлой части уже в workspace),
+ * а папка результатов части создаётся заново. Не создался контейнер — забирать нечего,
+ * результатов 0, и это FAILURE «тесты не запускались».
  */
 int runPart(String expression, String upArgs, String resultsDir) {
     String addopts = "-m \"${selectionFor(expression)}\""
     int code = 0
+    removeComposeProject()
+    // Уборка не роняет сборку, поэтому её итог проверяем: уцелевший контейнер вернул бы дефект
+    if (sh(script: 'docker compose ps -a -q qa-framework', returnStdout: true).trim()) {
+        failBuild("контейнер qa-framework прошлой части не удалён — часть '${expression}' не запускалась, " +
+                'чтобы не забрать чужие результаты')
+    }
+    sh "rm -rf '${resultsDir}' && mkdir -p '${resultsDir}'"
     // Значения — только через переменные окружения, не вклейкой в текст команды.
     // BROWSER задаётся явно: compose передаёт его в контейнер, а без него тесты молча шли бы
     // в chrome (урок Phonebook). TEST_MARKER обнуляется: Jenkins экспортирует параметры
@@ -183,12 +267,15 @@ int runPart(String expression, String upArgs, String resultsDir) {
     // его -m после PYTEST_ADDOPTS — отбор части был бы потерян
     withEnv(["BROWSER=${env.SELECTED_BROWSER}", "PYTEST_ADDOPTS=${addopts}", 'TEST_MARKER=']) {
         sh 'echo "Отбор: $PYTEST_ADDOPTS | браузер: $BROWSER | узлы Grid: $COMPOSE_PROFILES"'
-        code = sh(script: "docker compose up --build ${upArgs}", returnStatus: true)
+        // --no-build, --pull never: образы уже подготовлены стадией Prepare images. Сбой сети здесь
+        // не выдаст себя за упавшие тесты: нет образа — up падает сразу, без результатов, и это
+        // FAILURE. --force-recreate: контейнеры только новые — страховка к down выше
+        code = sh(script: "docker compose up --no-build --pull never --force-recreate ${upArgs}", returnStatus: true)
     }
     // Результаты забираем ВСЕГДА — отчёт нужнее всего при упавших тестах. Контейнер
-    // остановлен, но не удалён: docker cp работает и с остановленным
+    // остановлен, но не удалён: docker cp работает и с остановленным. Неудача здесь
+    // сборку не роняет — её покажет подсчёт результатов в judgePart
     sh """
-        mkdir -p '${resultsDir}'
         id="\$(docker compose ps -a -q qa-framework)"
         if [ -n "\$id" ]; then
             docker cp "\$id":/app/allure-results/. '${resultsDir}/' || echo "Результаты из контейнера забрать не удалось"
@@ -201,32 +288,39 @@ int runPart(String expression, String upArgs, String resultsDir) {
 }
 
 /**
- * Переводит код выхода части в статус стадии и сборки — как в Phonebook:
- * упавшие тесты (1) — UNSTABLE, сбой запуска — FAILURE. Плюс правила GitHub Actions:
- * пустой отбор (5) — ошибка, кроме явно заданного маркера.
+ * Переводит код выхода и число результатов ЭТОЙ части в статус стадии и сборки — как в Phonebook.
+ * Код 1 бывает и у pytest (упавшие тесты), и у docker compose (не поднялся Grid, нет образа):
+ * различить их можно только по результатам — без них тестов не было, это сбой инфраструктуры.
+ * Поэтому UNSTABLE — только код 1 с результатами; всё остальное, кроме кода 0 с результатами
+ * и допустимого пустого отбора, — FAILURE с причиной. Правило GitHub Actions: пустой отбор (5) —
+ * ошибка, кроме явно заданного маркера. Параметры сверяются только там, где pytest точно
+ * запускался (0 или 1 с результатами, 5) — иначе environment.properties взяться неоткуда.
  */
 void judgePart(String title, String expression, int code, String resultsDir) {
-    int results = Integer.parseInt(sh(
-        script: "find '${resultsDir}' -maxdepth 1 -name '*-result.json' | wc -l",
-        returnStdout: true).trim())
+    int results = countResults(resultsDir)
+    echo "${title}: код выхода ${code}, файлов результатов ${results}"
 
-    // Код 1 без результатов — это docker compose, а не pytest: сверять параметры не с чем
-    if (code == 0 || code == 5 || (code == 1 && results > 0)) {
+    if (code == 5) {
         checkParamsReachedContainer(resultsDir, selectionFor(expression))
-    }
-    if (code == 0) {
-        echo "${title}: все тесты прошли (результатов: ${results})"
-    } else if (code == 1 && results > 0) {
-        unstable("${title}: есть упавшие тесты — смотри Allure Report")
-    } else if (code == 5) {
         if (params.TEST_MARKER?.trim()) {
             echo "${title}: маркер не отобрал тестов для этой части — пропуск (так бывает, например, с маркером api)"
         } else {
-            error("${title}: не отобрано ни одного теста — проверь выражение отбора")
+            failBuild("${title}: не отобрано ни одного теста (код 5) — проверь выражение отбора")
+        }
+    } else if (results == 0) {
+        // В том числе код 0 без результатов: тесты «прошли», но подтвердить это нечем
+        failBuild("${title}: тесты не запускались или их результаты не забраны (код выхода ${code}, " +
+                'файлов результатов 0) — смотри лог стадии')
+    } else if (code == 0 || code == 1) {
+        checkParamsReachedContainer(resultsDir, selectionFor(expression))
+        if (code == 0) {
+            echo "${title}: все тесты прошли"
+        } else {
+            unstable("${title}: есть упавшие тесты — смотри Allure Report")
         }
     } else {
-        // Код 1 без результатов — это docker compose (например, не собрался образ), а не pytest
-        error("${title}: тесты не удалось запустить (код выхода ${code}, результатов: ${results})")
+        // 2 — прервано, 3 — внутренняя ошибка pytest, 4 — ошибка аргументов, 137 — контейнер убит…
+        failBuild("${title}: сбой запуска тестов (код выхода ${code}, файлов результатов ${results}) — смотри лог стадии")
     }
 }
 
@@ -238,15 +332,15 @@ void judgePart(String title, String expression, int code, String resultsDir) {
 void checkParamsReachedContainer(String resultsDir, String expectedSelection) {
     String path = "${resultsDir}/environment.properties"
     if (!fileExists(path)) {
-        error("В ${resultsDir} нет environment.properties — не видно, в каком браузере и с каким отбором шли тесты")
+        failBuild("В ${resultsDir} нет environment.properties — не видно, в каком браузере и с каким отбором шли тесты")
     }
     String browser = propertyFromFile(path, 'SeleniumBrowser')
     if (browser != env.SELECTED_BROWSER) {
-        error("Параметр BROWSER=${env.SELECTED_BROWSER} не дошёл до контейнера: pytest запущен с --browser_name='${browser}'")
+        failBuild("Параметр BROWSER=${env.SELECTED_BROWSER} не дошёл до контейнера: pytest запущен с --browser_name='${browser}'")
     }
     String selection = propertyFromFile(path, 'MarkerFilter')
     if (selection != expectedSelection) {
-        error("Отбор не дошёл до контейнера: ожидался -m '${expectedSelection}', pytest запущен с '${selection}'")
+        failBuild("Отбор не дошёл до контейнера: ожидался -m '${expectedSelection}', pytest запущен с '${selection}'")
     }
     echo "Параметры в контейнере подтверждены: SeleniumBrowser=${browser}, MarkerFilter=${selection}"
 }
@@ -288,15 +382,11 @@ void collectAllureResults(List<String> parts, String target) {
  * Python в образ Jenkins не ставится (Dockerfile.jenkins в Phonebook), поэтому сканер запускается в образе с тестами этой сборки
  * (QA_IMAGE: в нём тот же код, что и в сборке). Bind-монтирование не годится — пути workspace
  * внутри контейнера Jenkins и на хосте разные, — поэтому результаты копируются через docker cp,
- * как и забираются из контейнера тестов. Нет результатов (сбой до запуска тестов) — проверять
- * нечего. Сканер не запустился или нашёл секреты — false: публиковать нельзя.
+ * как и забираются из контейнера тестов. true — только если сканер отработал и секретов не нашёл.
+ * Вызывается только при наличии результатов: на пустой папке «нечего проверять» не означает
+ * «секретов нет», а публиковать пустой отчёт и так не нужно (см. post).
  */
 boolean reportHasNoSecrets(String resultsDir) {
-    int results = sh(script: "find '${resultsDir}' -name '*-result.json' | wc -l", returnStdout: true).trim() as int
-    if (results == 0) {
-        echo "Проверка на секреты: в ${resultsDir} нет результатов тестов — проверять нечего"
-        return true
-    }
     int code = sh(returnStatus: true, script: """
         id="\$(docker create "\$QA_IMAGE" python scripts/scan_report_secrets.py /tmp/scan)" || exit 3
         # Код сканера — через if: Jenkins запускает sh с -e, и голый «docker start» с кодом 1
@@ -316,6 +406,56 @@ boolean reportHasNoSecrets(String resultsDir) {
         ? 'ВНИМАНИЕ: в результатах найдены секреты (список выше) — отчёт Allure не публикуется'
         : "ВНИМАНИЕ: проверка на секреты не выполнена (код ${code}) — отчёт Allure не публикуется")
     return false
+}
+
+// Попыток скачать или собрать образ и пауза между ними
+@groovy.transform.Field int IMAGE_ATTEMPTS = 3
+@groovy.transform.Field int IMAGE_RETRY_PAUSE_SECONDS = 30
+
+/**
+ * Выполняет команду до IMAGE_ATTEMPTS раз; true — если хоть одна попытка удалась.
+ * Пауза между попытками нужна потому, что обрыв сети или отказ реестра (в том числе лимит
+ * запросов Docker Hub) не проходят за доли секунды: мгновенный повтор почти наверняка
+ * упрётся в тот же сбой и потратит все попытки впустую. Наблюдаемого состояния «сеть
+ * вернулась» у Jenkins нет — поэтому фиксированная пауза, а не ожидание.
+ */
+boolean retryWithPause(String what, String command) {
+    for (int attempt = 1; attempt <= IMAGE_ATTEMPTS; attempt++) {
+        if (sh(script: command, returnStatus: true) == 0) {
+            return true
+        }
+        if (attempt < IMAGE_ATTEMPTS) {
+            echo "${what}: попытка ${attempt} из ${IMAGE_ATTEMPTS} не удалась, повтор через ${IMAGE_RETRY_PAUSE_SECONDS} с"
+            sleep(time: IMAGE_RETRY_PAUSE_SECONDS, unit: 'SECONDS')
+        }
+    }
+    echo "${what}: все ${IMAGE_ATTEMPTS} попытки не удались"
+    return false
+}
+
+/**
+ * Ставит сборке FAILURE и запоминает причину, не прерывая выполнение (для post).
+ * Первая причина важнее: если сборка уже упала по своей причине, её не перетираем.
+ * env.FAIL_REASON переживает error() и доступен в post — там причина идёт в лог и в описание сборки.
+ */
+void failResult(String reason) {
+    if (!env.FAIL_REASON) {
+        env.FAIL_REASON = reason
+    }
+    currentBuild.result = 'FAILURE'
+}
+
+/** Ставит FAILURE с причиной и прерывает стадию: error() (внутри catchError — только эту часть). */
+void failBuild(String reason) {
+    failResult(reason)
+    error(reason)
+}
+
+/** Сколько тестов оставили результат: по одному *-result.json на тест (вложения и контейнеры — другие файлы). */
+int countResults(String dir) {
+    return Integer.parseInt(sh(
+            script: "find '${dir}' -maxdepth 1 -name '*-result.json' 2>/dev/null | wc -l",
+            returnStdout: true).trim())
 }
 
 // @NonCPS: чистая обработка строк без шагов Jenkins; LinkedHashMap и его итераторы

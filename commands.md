@@ -240,18 +240,22 @@ Phonebook, Docker хоста — через `docker.sock`. Хостовый по
 
 **Стадии:**
 ```
-Prepare ─► API and Playwright ─► Selenium (Grid) ─► post: уборка ─► отчёт Allure
+Prepare ─► Prepare images ─► API and Playwright ─► Selenium (Grid) ─► post: уборка ─► отчёт Allure ─► уборка workspace
 ```
 - `Prepare` — проверка браузера, очистка `allure-results` в workspace, параметры и версия compose в лог,
   браузер и фильтр — в описание сборки.
+- `Prepare images` — скачивание образов хаба и узла браузера (`pull --policy missing`) и сборка образа
+  с тестами, с повторами и паузой; неудача — `FAILURE` с причиной, тесты не запускаются. Части дальше
+  идут с `--no-build --pull never --force-recreate`, каждая — после `down` проекта сборки (чистый лист).
 - `API and Playwright` — `-m "not selenium"`, один раз, только контейнер с тестами (`up --no-deps qa-framework`).
 - `Selenium (Grid)` — `-m "selenium"`, хаб + 3 узла выбранного браузера + тесты (`up --exit-code-from qa-framework`).
 - Маркер добавляется как в GitHub Actions: `(маркер) and selenium` / `(маркер) and not selenium`.
   Пустой отбор (код 5) — ошибка, кроме сборки с заданным маркером.
 - Сбой одной части не отменяет другую (`catchError`), как независимые job'ы GitHub Actions.
 
-**Статус сборки (как в Phonebook):** упавшие тесты — `UNSTABLE` (жёлтая), сбой запуска, пустой
-отбор без маркера, не дошедшие до контейнера параметры — `FAILURE` (красная).
+**Статус сборки (как в Phonebook):** `UNSTABLE` (жёлтая) — только код 1 с результатами части;
+0 результатов, неожиданный код, сбой образов, пустой отбор без маркера, не дошедшие до контейнера
+параметры — `FAILURE` (красная) с причиной в логе и описании сборки. Таблица — `docs/jenkins-setup.md`, раздел 6.
 
 **Браузер виден трижды:** в логе `Prepare` и в строке «Отбор: … | браузер: …» каждой части,
 в описании сборки и в блоке Environment отчёта: `JenkinsBrowser` (выбрано в Jenkins) рядом
@@ -276,7 +280,9 @@ Prepare ─► API and Playwright ─► Selenium (Grid) ─► post: уборк
 **Отчёт:** перед публикацией — проверка на секреты (`scripts/scan_report_secrets.py`, запускается в образе
 с тестами: Python в образ Jenkins не ставится); находка — сборка `FAILURE`, отчёт не публикуется.
 Плагин Allure (как в Phonebook), ссылка **Allure Report** на странице сборки; историю
-трендов плагин хранит сам. О прогонах на `main` в Telegram сообщает GitHub Actions, Jenkins — нет.
+трендов плагин хранит сам. Нет результатов — отчёт не публикуется; сбой отчёта не обрывает `post`;
+после отчёта `allure-results` и `allure-report` удаляются из workspace. Ротация сборок и настройки
+checkout — `docs/jenkins-setup.md`, разделы 2 и 7. О прогонах на `main` в Telegram сообщает GitHub Actions, Jenkins — нет.
 
 **Найти и убрать остатки упавшей сборки** (обычно не нужно — уборка в `post`):
 `docker ps -a --filter "label=com.docker.compose.project=ilcarro-jenkins-<job>-<номер>"`
